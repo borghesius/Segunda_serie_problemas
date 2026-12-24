@@ -1,0 +1,149 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.linalg import eigh
+
+def hamiltoniano(N, t, MU):
+
+  H = np.zeros((N, N), dtype=float)
+  mu = np.random.uniform(-MU, MU, N)
+
+  for i in range(N):
+    j = (i + 1) % N
+
+    H[i, i] = mu[i]
+
+    H[i, j] = -t
+    H[j, i] = -t
+
+  return H
+
+
+def espectro_k(H):
+
+  E, U = eigh(H)
+
+  return E, U
+
+
+def ratio_participacion(U):
+
+  PR = np.sum(np.abs(U)**4, axis=0)
+
+  return PR
+
+
+# ----------
+# PARAMETROS
+# ----------
+
+lista_N = [20, 40, 80, 160]
+
+t = 1.0
+
+lista_MU = [0.2, 0.5, 1.0]
+
+n_realizaciones = 1000
+
+
+# ----------
+# SIMULACION
+# ----------
+
+resultados = {}
+
+for MU in lista_MU:
+
+  resultados[MU] = {}
+
+  for N in lista_N:
+    PR_total = np.zeros(N)
+    E_total = np.zeros(N)
+
+    for realizacion in range(n_realizaciones):
+
+      H = hamiltoniano(N, t, MU)
+
+      E, U = espectro_k(H)
+
+      PR = ratio_participacion(U)
+
+      PR_total += PR
+      E_total += E
+
+    PR_media = PR_total / n_realizaciones
+    E_media = E_total / n_realizaciones
+
+    resultados[MU][N] = {"PR": PR_media, "E": E_media}
+
+# PR vs INDICE k
+
+for MU in lista_MU:
+
+  plt.figure(figsize=(8, 5))
+
+  for N in lista_N:
+
+    PR = resultados[MU][N]["PR"]
+
+    k = np.arange(N)
+
+    plt.plot(k, PR, marker='o', markersize=3, label=f'N = {N}')
+
+  plt.xlabel(r'Indice del estado propio $k$')
+  plt.ylabel(r'Participation ratio $PR_k$')
+
+  plt.title(f'Participation ratio para MU = {MU}')
+
+  plt.legend()
+  plt.grid(alpha=0.3)
+  plt.tight_layout()
+  plt.show()
+
+
+# PR vs indice normalizado
+
+for MU in lista_MU:
+
+  plt.figure(figsize=(8, 5))
+
+  for N in lista_N:
+
+    PR = resultados[MU][N]["PR"]
+
+    k_normalizado = np.arange(N) / (N)
+
+    plt.plot(k_normalizado, PR, label=f'N = {N}')
+
+  plt.xlabel(r'Indice normalizado $k/N$')
+  plt.ylabel(r'Participation ratio $PR_k$')
+
+  plt.title(f'Participation ratio para MU = {MU}')
+
+  plt.legend()
+  plt.grid(alpha=0.3)
+  plt.tight_layout()
+  plt.show()
+
+
+# PR vs ENERGIA
+
+for MU in lista_MU:
+
+  plt.figure(figsize=(8, 5))
+
+  for N in lista_N:
+
+    PR = resultados[MU][N]["PR"]
+    E = resultados[MU][N]["E"]
+
+    plt.plot(E, PR, label=f'N = {N}')
+
+  plt.xlabel(r'Energia $E_k$')
+  plt.ylabel(r'Participation ratio $PR_k$')
+
+  plt.title(f'PR en funcion de la energia para MU = {MU}')
+
+  plt.legend()
+  plt.grid(alpha=0.3)
+  plt.tight_layout()
+  plt.show()

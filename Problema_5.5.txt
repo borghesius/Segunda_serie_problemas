@@ -1,0 +1,205 @@
+def hamiltoniano_2Nx2N(N, J=1, V=1):
+  H = np.zeros((2**N, 2**N))
+  c = np.array([[0, 1], [0, 0]])
+  c_T = np.array([[0, 0], [1, 0]])
+  n = np.array([[0, 0], [0, 1]])
+
+  C = [operador_fermionico(c, i, N) for i in range(N)]
+  C_T = [operador_fermionico(c_T, i, N) for i in range(N)]
+  N_op = [operador_local(n, i, N) for i in range(N)]
+
+  for i in range(N):
+    j = (i + 1) % N
+    if i == N-1:
+      signo = (-1)**N
+    else:
+      signo = 1
+
+    H += -J * signo * (C_T[i] @ C[j] + C_T[j] @ C[i])
+    H += V * (N_op[i] @ N_op[j])
+  return H
+
+def ocupaciones_EF(GS, N):
+  n = np.array([[0, 0], [0, 1]])
+  ocup = np.zeros(N)
+  for i in range(N):
+    n_i = operador_local(n, i, N)
+    ocup[i] = np.real(np.vdot(GS, n_i @ GS))
+  return ocup
+
+def estado_fundamental_sector(H, N):
+  Nf = N // 2
+  indices = []
+  for estado in range(2**N):
+    numero = bin(estado).count("1")
+    if numero == Nf:
+      indices.append(estado)
+  indices = np.array(indices)
+  H_sector = H[np.ix_(indices, indices)]
+  energias, autovectores = np.linalg.eigh(H_sector)
+  E0 = energias[0]
+  GS = np.zeros(2**N, dtype=complex)
+  GS[indices] = autovectores[:, 0]
+  return E0, GS
+
+def correlaciones_ED(GS, N):
+  n = np.array([[0, 0], [0, 1]])
+  corr = np.zeros((N, N))
+  for i in range(N):
+    for j in range(N):
+      if i == j:
+        corr[i,j] = ocupaciones_EF(GS, N)[i]
+      else:
+        n_i = operador_local(n, i, N)
+        n_j = operador_local(n, j, N)
+        corr[i,j] = np.real(np.vdot(GS, n_i @ n_j @ GS))
+  return corr
+
+def hamiltoniano_0_NxN(N, J=1):
+  H0 = np.zeros((N, N))
+  for i in range(N):
+    j = (i + 1) % N
+    H0[i, j] -= J
+    H0[j, i] -= J
+  return H0
+
+def estado_fundamental_NxN(H, N):
+  Nf = N // 2
+  autovalores, autovectores = np.linalg.eigh(H)
+  V = autovectores[:, :Nf]
+  return autovalores, V
+
+def matriz_correlaciones(V):
+  C = V.conj() @ V.T
+  return C
+
+def H_efectivo(H0, C, V, N):
+  H_ef = H0.copy()
+  for i in range(N):
+    j = (i + 1) % N
+    H_ef[i, i] += V * C[j, j]
+    H_ef[j, j] += V * C[i, i]
+    H_ef[i, j] -= V * C[j, i]
+    H_ef[j, i] -= V * C[i, j]
+  return H_ef
+
+def energia_HF(C, N, J, V):
+  E_cin = 0
+  E_pot = 0
+  for i in range(N):
+    j = (i + 1) % N
+    E_cin += -J * (C[i,j] + C[j,i])
+    E_pot += V * (C[i,i] * C[j,j] - abs(C[i,j])**2)
+  E_total = E_cin + E_pot
+  return E_total
+
+def HF_metodo(J, V, N, tol=1e-8, max_iter=1000):
+  H0 = hamiltoniano_0_NxN(N, J)
+  autovalores, autovectores = estado_fundamental_NxN(H0, N)
+  C = matriz_correlaciones(autovectores)
+  for iter in range(max_iter):
+    H_ef = H_efectivo(H0, C, V, N)
+    autovalores, autovectores = estado_fundamental_NxN(H_ef, N)
+    C_nueva = matriz_correlaciones(autovectores)
+    error = np.linalg.norm(C_nueva - C)
+    C = C_nueva
+    if error < tol:
+      break
+  E0 = energia_HF(C, N, J, V)
+  H_ef = H_efectivo(H0, C, V, N)
+  autovalores, autovectores = estado_fundamental_NxN(H_ef, N)
+  return E0, autovalores, autovectores, C_nueva, iter + 1
+
+def ocupaciones(C, N):
+  n = np.zeros(N)
+  for i in range(N):
+    n[i] = C[i,i]
+  return n
+
+def correlaciones(C, N):
+  corr = np.zeros((N,N))
+  for i in range(N):
+    for j in range(N):
+      if i == j:
+        corr[i,j] = C[i,i].real
+      else:
+        corr[i,j] = (C[i,i] * C[j,j] - abs(C[i,j])**2).real
+  return corr
+
+# --------------
+# IMPLEMENTACION
+# --------------
+
+N = 10
+J = 1
+lista_V = np.arange(0, 2, 0.1)
+
+lista_EHF = []
+lista_E2N = []
+
+lista_error = []
+lista_fidelidad = []
+
+lista_nHF = []
+lista_nED = []
+
+for V in lista_V:
+
+  H_2Nx2N = hamiltoniano_2Nx2N(N, J, V)
+  E_GS_ED, GS_ED = estado_fundamental_sector(H_2Nx2N, N)
+  n_ED = ocupaciones_EF(GS_ED, N)
+  corr_ED = correlaciones_ED(GS_ED, N)
+
+  E0_HF, energias, orbitales, C, iteraciones = HF_metodo(J, V, N)
+  n_HF = ocupaciones(C, N)
+  corr_HF = correlaciones(C, N)
+
+  lista_EHF.append(E0_HF)
+  lista_E2N.append(E_GS_ED)
+
+  if abs(E_GS_ED) > 1e-12:
+    error = abs(E0_HF - E_GS_ED) / abs(E_GS_ED)
+  else:
+    error = np.nan
+
+  lista_error.append(error)
+
+  lista_nHF.append(n_HF)
+  lista_nED.append(n_ED)
+
+print(f"V = {V:.2f} | " f"Error = {error:.6f} | Iteraciones = {iteraciones}")
+
+lista_EHF = np.array(lista_EHF)
+lista_E2N = np.array(lista_E2N)
+lista_error = np.array(lista_error)
+
+
+# ENERGIA DEL ESTADO FUNDAMENTAL
+
+plt.figure(figsize=(9,5))
+
+plt.plot(lista_V, lista_EHF, "b-o", markersize=4, label="Hartree-Fock")
+
+plt.plot(lista_V, lista_E2N, "r-s", markersize=4, label="Diagonalización exacta")
+
+plt.xlabel("V")
+plt.ylabel(r"$E_0$")
+plt.title("Energía del estado fundamental")
+
+plt.legend()
+plt.grid()
+plt.show()
+
+
+# ERROR RELATIVO
+
+plt.figure(figsize=(9,5))
+
+plt.plot(lista_V, lista_error, "k-o", markersize=4)
+
+plt.xlabel("V")
+plt.ylabel(r"$\epsilon$")
+plt.title("Error relativo de la energía")
+
+plt.grid()
+plt.show()
